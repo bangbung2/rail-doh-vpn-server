@@ -1,4 +1,4 @@
-# Rail DoH VPN wire protocol v0.1
+# Rail DoH VPN wire protocol v0.1 (QTYPE extension in v0.1.3)
 
 Experimental private protocol, **not DNSTT**, not an interoperable recursive DNS service, and not standard DNS query forwarding. A server and app of the same protocol version are required. DNS messages use an experimental/local EDNS option to carry the tunnel payload; ordinary DoH resolvers cannot terminate this tunnel.
 
@@ -14,7 +14,7 @@ Experimental private protocol, **not DNSTT**, not an interoperable recursive DNS
 
 ## DNS envelope
 
-Request: one IN/TXT question `vpn.rail.invalid.`, query opcode, one OPT record. Private-use EDNS option code **65001** carries framed IP packets. An empty option means poll for pending replies.
+Request: one IN-class question `vpn.rail.invalid.` with a supported standard QTYPE, query opcode, one OPT record. Supported QTYPEs: TXT(16), NULL(10), CNAME(5), MX(15), SRV(33), NS(2), CAA(257), SPF(99), A(1), AAAA(28), URI(256), DNSKEY(48). Other QTYPEs receive HTTP 422. DNS class remains IN(1). Private-use EDNS option code **65001** carries framed IP packets. An empty option means poll for pending replies.
 
 Response: matching DNS transaction ID and question, QR=1, NOERROR, OPT with the same private-use option carrying zero or more framed return packets. No recursive resolution is performed and there need not be any TXT answer. This is a custom DNS-message tunnel encapsulation, not a replacement for a normal DNS resolver.
 
@@ -45,3 +45,14 @@ This prototype has **no transport-level packet acknowledgements, replay protecti
 TLS protects app-to-Railway transport; bearer token authorizes use. Do not treat DNS framing as encryption. Railway terminates TLS and can observe metadata and payload at its edge. The backend can see raw inner packets. Applications should still use end-to-end TLS.
 
 Only literal public IPv4 destinations are dialed. Private, loopback, link-local, metadata, multicast and special-use networks are blocked. No arbitrary hostname is resolved by the tunnel's forwarding code, limiting DNS-rebinding exposure. This does not replace a security audit, resource controls at the platform edge or a privacy policy.
+
+
+## QTYPE selection and EDNS advertised size (v0.1.3)
+
+Android defaults to **Automatic**, beginning with TXT. Before draining the app packet queue it sends an empty authenticated probe. Explicit probe rejection (HTTP 400/422 or matching-ID/type DNS NOTIMP/REFUSED) advances through the supported list; a manual selection never silently changes. Authentication failure does not advance the QTYPE. Network timeouts, TLS errors, rate limits and other HTTP failures retry the same candidate with backoff. The selected type stays fixed for that VPN session; reconnect to re-probe. This is acceptance negotiation, not speed benchmarking or arbitrary Internet-resolver discovery.
+
+`udpLimit` is the OPT record's advertised UDP payload size (CLASS field), default **1232**, configurable **512..65535**. Backend validates it and echoes it in the reply OPT. This protocol still uses HTTPS, not UDP ingress. Advertised UDP receive size is not a cap on DoH HTTP request/reply body length (still 60000), inner packet size/MTU (still 1280), queue length or bandwidth. Tests deliberately accept a DoH body larger than 1232 while advertising 1232; no UDP truncation is simulated.
+
+Changing QTYPE changes the DNS question field only. The private EDNS option still carries framed IP packets; data is NOT re-encoded as A/AAAA addresses, DNSKEY material, TXT answers, CNAME names, etc. Selecting AAAA does not enable IPv6 and DNSKEY does not enable DNSSEC. The tunnel is not compatible with DNSTT or ordinary recursive resolvers by selecting these types. ST/VX/RX/FT/FT1/FT2 are not implemented.
+
+Backwards compatibility: backend v0.1.3 accepts previous TXT clients including advertised size 65535. A new APK on backend v0.1.0 can use TXT/Automatic (TXT first); other types require the backend update. No new server secret or environment variable is required.

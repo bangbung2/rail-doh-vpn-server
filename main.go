@@ -33,6 +33,19 @@ import (
 )
 
 const optionCode = 65001
+
+// Only standard QTYPEs offered by the matching Android client are accepted.
+// Data remains in private EDNS option 65001; this is not a recursive resolver.
+func supportedQtype(q uint16) bool {
+	switch q {
+	case dns.TypeTXT, dns.TypeNULL, dns.TypeCNAME, dns.TypeMX, dns.TypeSRV, dns.TypeNS,
+		dns.TypeCAA, dns.TypeSPF, dns.TypeA, dns.TypeAAAA, dns.TypeURI, dns.TypeDNSKEY:
+		return true
+	default:
+		return false
+	}
+}
+
 const maxWire = 60000
 const mtu = 1280
 const maxSessions = 8
@@ -400,7 +413,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Path == "/health" {
 		w.Header().Set("Content-Type", "text/plain")
-		io.WriteString(w, "Rail DoH VPN v0.1.0\n")
+		io.WriteString(w, "Rail DoH VPN v0.1.3\n")
 		return
 	}
 	if r.URL.Path != "/dns-query" {
@@ -437,13 +450,17 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := new(dns.Msg)
-	if e = query.Unpack(wire); e != nil || query.Response || query.Opcode != dns.OpcodeQuery || len(query.Question) != 1 || query.Question[0].Name != "vpn.rail.invalid." || query.Question[0].Qtype != dns.TypeTXT || query.Question[0].Qclass != dns.ClassINET {
+	if e = query.Unpack(wire); e != nil || query.Response || query.Opcode != dns.OpcodeQuery || len(query.Question) != 1 || query.Question[0].Name != "vpn.rail.invalid." || query.Question[0].Qclass != dns.ClassINET {
 		http.Error(w, "invalid tunnel DNS query", 400)
 		return
 	}
+	if !supportedQtype(query.Question[0].Qtype) {
+		http.Error(w, "unsupported QTYPE", http.StatusUnprocessableEntity)
+		return
+	}
 	opt := query.IsEdns0()
-	if opt == nil {
-		http.Error(w, "EDNS required", 400)
+	if opt == nil || opt.Version() != 0 || opt.UDPSize() < 512 {
+		http.Error(w, "EDNS v0 with UDP size 512..65535 required", 400)
 		return
 	}
 	var payload []byte
@@ -494,7 +511,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := new(dns.Msg)
 	reply.SetReply(query)
 	reply.Authoritative = true
-	reply.SetEdns0(65535, false)
+	reply.SetEdns0(opt.UDPSize(), false)
 	reply.IsEdns0().Option = append(reply.IsEdns0().Option, &dns.EDNS0_LOCAL{Code: optionCode, Data: data})
 	raw, e := reply.Pack()
 	if e != nil {

@@ -67,7 +67,7 @@ func TestAuthenticationAndMalformedInput(t *testing.T) {
 func queryWire(payload []byte) []byte {
 	q := new(dns.Msg)
 	q.SetQuestion("vpn.rail.invalid.", dns.TypeTXT)
-	q.SetEdns0(65535, false)
+	q.SetEdns0(1232, false)
 	q.IsEdns0().Option = append(q.IsEdns0().Option, &dns.EDNS0_LOCAL{Code: optionCode, Data: payload})
 	raw, _ := q.Pack()
 	return raw
@@ -273,7 +273,7 @@ func TestJavaWireInteroperability(t *testing.T) {
 	}
 	reply := new(dns.Msg)
 	reply.SetReply(q)
-	reply.SetEdns0(65535, false)
+	reply.SetEdns0(1232, false)
 	reply.IsEdns0().Option = append(reply.IsEdns0().Option, &dns.EDNS0_LOCAL{Code: optionCode, Data: payload})
 	raw, e = reply.Pack()
 	if e != nil {

@@ -1,4 +1,4 @@
-# Rail DoH VPN — Server 0.1.0
+# Rail DoH VPN — Server 0.1.3
 
 **Prototipe eksperimental.** Backend Go untuk Railway, membawa TCP/UDP IPv4 melalui protokol tunnel DoH khusus. Bukan DNSTT, SSH, resolver DNS umum, atau server UDP/53 publik.
 
@@ -11,7 +11,7 @@ APK dan source Android: https://github.com/bangbung2/rail-doh-vpn-android
 3. Buat token di perangkatmu sendiri: `openssl rand -hex 32`.
 4. Tambahkan hasilnya ke Railway Variables sebagai **VPN_TOKEN**. Jangan kirim token ke chat atau commit ke Git.
 5. Generate public domain HTTPS. `PORT` diisi Railway otomatis.
-6. Buka `https://NAMA-APP.up.railway.app/health`. Hasil yang diharapkan: `Rail DoH VPN v0.1.0`.
+6. Buka `https://NAMA-APP.up.railway.app/health`. Hasil yang diharapkan: `Rail DoH VPN v0.1.3`.
 7. Isi APK dengan endpoint `https://NAMA-APP.up.railway.app/dns-query` dan VPN_TOKEN yang sama.
 
 **Push source tidak otomatis membuat deployment Railway.** Service dan Variables harus dikonfigurasi di akun Railway. Belum ada deployment Railway yang diverifikasi untuk proyek ini. Health check hanya memeriksa proses, bukan konektivitas VPN end-to-end.
@@ -59,3 +59,14 @@ Dockerfile belum diuji lokal karena Docker tidak tersedia pada workspace awal. W
 ## Dependensi
 
 Menggunakan gVisor (Apache-2.0), miekg/dns (BSD-3-Clause), Go dan dependensi transitif yang dipin di go.mod/go.sum. Pemberitahuan lisensi di `THIRD_PARTY.md` dan `licenses/`. Tidak ada token atau keystore di repo ini.
+
+
+## Perubahan v0.1.3 — QTYPE dan EDNS
+
+Backend menerima TXT, NULL, CNAME, MX, SRV, NS, CAA, SPF, A, AAAA, URI dan DNSKEY. Tipe yang tidak dikenal ditolak HTTP 422. Balasan mempertahankan question QTYPE dan menggemakan EDNS UDP size yang dikirim klien (512..65535; default APK 1232). Klien TXT lama dengan ukuran 65535 tetap diterima.
+
+Ini hanya pilihan field DNS question untuk tunnel privat; payload tetap di EDNS option 65001. Ini bukan implementasi codec A/TXT/CNAME/DNSKEY dan bukan resolver rekursif. AAAA tidak menambah dukungan IPv6. EDNS UDP size tidak membatasi panjang pesan HTTPS, tidak mengubah MTU 1280 dan tidak membuka UDP publik.
+
+**Railway perlu deploy commit terbaru repo server** agar QTYPE selain TXT diterima. Jika service terhubung ke branch main dan auto-deploy aktif, push akan memicu deployment. Kalau tidak, pilih deploy commit terbaru secara manual. Tidak ada variable baru dan VPN_TOKEN lama tetap digunakan. Health baru menampilkan `Rail DoH VPN v0.1.3`; sampai itu tercapai, gunakan TXT/Automatic di APK.
+
+Tes CI mencakup semua tipe, ukuran 512/1232/65535, penolakan tipe/EDNS invalid, fixture Java per tipe, dan body DoH >1232 dengan advertised size 1232. Uji lokal bukan pengujian HP/endpoint Railway langsung.
