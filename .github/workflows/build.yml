@@ -1,0 +1,53 @@
+name: Test and build server
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: go.sum
+      - name: Test TCP, UDP, DNS protocol and access policy
+        run: go test -race -v -timeout 90s ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Build Linux executables
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/rail-doh-vpn-linux-amd64 .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/rail-doh-vpn-linux-arm64 .
+          (cd dist && sha256sum rail-doh-vpn-* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rail-doh-vpn-server
+          path: dist/*
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rail-doh-vpn-server
+          path: dist
+      - name: Publish server prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* --verify-tag --prerelease \
+            --title "Rail DoH VPN server $TAG (experimental)" \
+            --notes 'Experimental authenticated IPv4 TCP/UDP tunnel over direct custom DoH. Requires VPN_TOKEN and HTTPS termination (Railway). Not deployed automatically; no physical Android or live Railway verification. Read README and SECURITY before use.'

@@ -1,0 +1,10 @@
+*.log
+.env
+.env.*
+!.env.example
+/server
+/rail-doh-vpn
+/dist/
+*.zip
+*.keystore
+*.jks
